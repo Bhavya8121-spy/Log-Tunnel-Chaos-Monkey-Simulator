@@ -1,0 +1,9 @@
+flask
+psycopg2-binary
+redis
+flask-cors
+flask-socketio
+gunicorn==21.2.0
+eventlet
+flask-login
+psycogreen

@@ -1,0 +1,35 @@
+services:
+  gateway-portal:
+    image: python:3.12-slim
+    container_name: gateway-portal
+    ports:
+      - "8085:8085"
+    volumes:
+      - ./gateway:/app
+    working_dir: /app
+    command: /bin/sh -c "pip install flask requests && python gateway.py"
+
+  my-company-website:
+    image: python:3.12-slim
+    container_name: my-company-website
+    ports:
+      - "8082:80"
+    volumes:
+      - web-logs:/var/log/demo
+      - ./mock_site:/app
+    working_dir: /app
+    command: /bin/sh -c "pip install flask && python mock_app.py"
+
+  company-log-shipper:
+    image: python:3.12-slim
+    container_name: company-log-shipper
+    volumes:
+      - web-logs:/var/log/demo:ro
+      - ./ship_logs.py:/app/ship_logs.py
+    working_dir: /app
+    environment:
+      - LOG_TUNNEL_API_URL=http://host.docker.internal:5001/logs/batch
+    command: /bin/sh -c "pip install requests && python -u ship_logs.py"
+
+volumes:
+  web-logs:

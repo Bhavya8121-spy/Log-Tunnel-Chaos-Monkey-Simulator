@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" href="/favicon.ico">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Log Tunnel — Observability Dashboard</title>
+  
+  <!-- WebSockets & 3D Libraries -->
+  <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  
+  <style>
+    :root {
+      --bg-0: #060613;
+      --surface: rgba(13,20,34,0.62);
+      --surface-strong: rgba(13,20,34,0.86);
+      --border: rgba(120,190,255,0.14);
+      --border-strong: rgba(120,190,255,0.34);
+      --cyan: #29D7FF;
+      --amber: #FFD84D;
+      --coral: #FF4D67;
+      --mint: #57ff9f;
+      --text: #e8f2fb;
+      --text-dim: #86a0b8;
+      --text-faint: #4c6178;
+      --radius: 10px;
+      --radius-sm: 6px;
+      --font-display: 'Space Grotesk', sans-serif;
+      --font-sans: 'Inter', -apple-system, sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', monospace;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg-0);
+      font-family: var(--font-sans);
+      color: var(--text);
+      overflow: hidden;
+    }
+    
+    /* 3D Scene Container */
+    #scene {
+      position: fixed; inset: 0;
+      width: 100%; height: 100%;
+      display: block;
+      background: var(--bg-0);
+      z-index: 1;
+    }
+    
+    /* UI Overlay */
+    .overlay {
+      position: relative;
+      z-index: 10;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 26px 28px;
+      pointer-events: none; /* Let mouse clicks pass through to the 3D scene */
+    }
+    
+    /* ---- shared surface language ---- */
+    .btn, .field, header, .filters, .legend, .pipeline, .bottom-section, .tab-nav, .tab-panel, .api-key-panel {
+      pointer-events: auto; /* Re-enable clicks for actual UI elements */
+    }
+    
+    .glass { background: var(--surface); border: 1px solid var(--border); backdrop-filter: blur(10px); border-radius: var(--radius); }
+    .btn { font-family: var(--font-sans); font-weight: 600; font-size: 11.5px; letter-spacing: 0.04em; color: var(--cyan); background: rgba(41,215,255,0.08); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 9px 16px; cursor: pointer; transition: background 0.15s, border-color 0.15s, color 0.15s; }
+    .btn:hover { background: rgba(41,215,255,0.16); border-color: var(--cyan); color: #eafcff; }
+    .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn.danger { color: var(--coral); border-color: rgba(255,77,103,0.4); background: rgba(255,77,103,0.08); }
+    .btn.danger:hover { background: rgba(255,77,103,0.16); border-color: var(--coral); }
+    .field { width: 100%; padding: 11px 13px; margin-bottom: 10px; background: rgba(6,10,18,0.6); border: 1px solid var(--border-strong); color: var(--text); border-radius: var(--radius-sm); font-family: var(--font-sans); font-size: 13.5px; }
+    .field:focus, .btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+
+    header { display: flex; justify-content: space-between; align-items: flex-start; }
+    .brand { display: flex; align-items: center; gap: 13px; }
+    .brand-icon { width: 38px; height: 38px; border: 1px solid var(--border-strong); background: rgba(41,215,255,0.08); display: flex; align-items: center; justify-content: center; border-radius: 9px; backdrop-filter: blur(4px); font-size: 17px; color: var(--cyan); }
+    .brand h1 { font-family: var(--font-display); font-weight: 600; font-size: 17px; letter-spacing: 0.06em; color: var(--text); }
+    .brand .sub { font-size: 10px; letter-spacing: 0.14em; color: var(--text-faint); text-transform: uppercase; margin-top: 2px; }
+    .stats { display: flex; gap: 10px; }
+    .stat-pill { background: var(--surface); border: 1px solid var(--border); backdrop-filter: blur(6px); padding: 8px 15px; border-radius: var(--radius-sm); display: flex; flex-direction: column; min-width: 88px; }
+    .stat-pill .label { font-size: 9px; letter-spacing: 0.12em; color: var(--text-faint); text-transform: uppercase; }
+    .stat-pill .value { font-family: var(--font-mono); font-size: 15px; color: var(--text); margin-top: 3px; }
+    .filters { display: flex; gap: 10px; margin-top: 26px; align-items: center; }
+    .filters span { font-size: 11px; letter-spacing: 0.05em; color: var(--text-dim); }
+    .legend { display: flex; gap: 18px; margin-top: 10px; font-size: 10.5px; letter-spacing: 0.06em; color: var(--text-dim); }
+    .legend span { display: flex; align-items: center; gap: 6px; }
+    .dot-key { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+    
+    .pipeline { display: flex; align-items: center; gap: 14px; margin-top: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 11px 20px; width: fit-content; backdrop-filter: blur(8px); }
+    .pipeline .stage { display: flex; flex-direction: column; align-items: center; gap: 5px; min-width: 76px; }
+    .pipeline .lamp-housing { width: 18px; height: 18px; border-radius: 50%; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; }
+    .pipeline .lamp { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,0.12); transition: background 0.15s, box-shadow 0.15s; }
+    .pipeline .lamp.lit-cyan  { background: var(--cyan);  box-shadow: 0 0 10px 4px rgba(41,215,255,0.8); }
+    .pipeline .lamp.lit-red   { background: var(--coral); box-shadow: 0 0 10px 4px rgba(255,77,103,0.8); }
+    .pipeline .lamp.lit-green { background: var(--mint);  box-shadow: 0 0 10px 4px rgba(87,255,159,0.8); }
+    .pipeline .stage-label { font-size: 8.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-dim); text-align: center; }
+    .pipeline .stage-sub { font-family: var(--font-mono); font-size: 9px; color: var(--text-faint); min-height: 12px; }
+    .pipeline .connector { width: 26px; height: 0; border-top: 2px dashed rgba(41,215,255,0.28); }
+    .pipeline .queue-badge { font-family: var(--font-mono); font-size: 10px; color: var(--amber); min-height: 12px; }
+    
+    .bottom-section { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+    .log-panel { width: 380px; background: var(--surface); border: 1px solid var(--border); backdrop-filter: blur(10px); border-radius: var(--radius); padding: 15px 17px; position: relative; overflow: hidden; max-height: 260px; display: flex; flex-direction: column; }
+    .log-panel h2 { font-family: var(--font-display); font-weight: 600; font-size: 11px; letter-spacing: 0.1em; color: var(--cyan); text-transform: uppercase; margin-bottom: 10px; border-bottom: 1px solid var(--border); padding-bottom: 9px; }
+    .log-list { overflow-y: auto; font-family: var(--font-mono); font-size: 11px; line-height: 1.9; }
+    .log-list::-webkit-scrollbar { width: 4px; }
+    .log-list::-webkit-scrollbar-thumb { background: rgba(41,215,255,0.3); }
+    .log-row { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+    .log-row:hover { background: rgba(41,215,255,0.08); }
+    .log-row .svc { color: var(--text-dim); }
+    .log-row .lvl-info { color: var(--cyan); }
+    .log-row .lvl-warning { color: var(--amber); }
+    .log-row .lvl-error { color: var(--coral); }
+    
+    .detail-panel { width: 300px; background: var(--surface-strong); border: 1px solid var(--border-strong); backdrop-filter: blur(10px); border-radius: var(--radius); padding: 17px 19px; display: none; }
+    .detail-panel.show { display: block; }
+    .detail-panel .d-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+    .detail-panel .d-service { font-family: var(--font-display); font-weight: 600; font-size: 13px; color: var(--text); letter-spacing: 0.02em; }
+    .detail-panel .d-time { font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); margin-top: 3px; }
+    .detail-panel .d-level { font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; padding: 3px 10px; border-radius: var(--radius-sm); }
+    .d-level.info { background: rgba(41,215,255,0.14); color: var(--cyan); border: 1px solid rgba(41,215,255,0.35); }
+    .d-level.warning { background: rgba(255,216,77,0.13); color: var(--amber); border: 1px solid rgba(255,216,77,0.35); }
+    .d-level.error { background: rgba(255,77,103,0.13); color: var(--coral); border: 1px solid rgba(255,77,103,0.35); }
+    .detail-panel .d-message { font-size: 12.5px; color: var(--text); line-height: 1.6; border-top: 1px solid var(--border); padding-top: 11px; }
+    .detail-panel .d-close { font-size: 10px; color: var(--text-faint); cursor: pointer; margin-top: 11px; text-align: right; }
+    .detail-panel .d-close:hover { color: var(--cyan); }
+
+    .tab-nav { display: flex; gap: 6px; }
+    .tab-btn { position: relative; background: transparent; border: 1px solid var(--border); color: var(--text-dim); padding: 8px 17px; border-radius: var(--radius-sm); font-family: var(--font-sans); font-weight: 600; font-size: 11px; letter-spacing: 0.06em; cursor: pointer; transition: all 0.15s; }
+    .tab-btn:hover { background: rgba(41,215,255,0.08); color: var(--text); }
+    .tab-btn.active { background: rgba(41,215,255,0.14); border-color: var(--cyan); color: #eafcff; }
+    .tab-badge { background: var(--coral); color: #fff; font-size: 9px; border-radius: 10px; padding: 1px 6px; margin-left: 6px; }
+    
+    #auth-screen { position: fixed; inset: 0; z-index: 100; background: radial-gradient(ellipse at 50% 30%, #0b1526 0%, var(--bg-0) 70%); display: flex; align-items: center; justify-content: center; font-family: var(--font-sans); pointer-events: auto; }
+    .auth-card { width: 360px; background: var(--surface-strong); border: 1px solid var(--border-strong); border-radius: 14px; padding: 32px; backdrop-filter: blur(14px); }
+    .auth-card h2 { font-family: var(--font-display); font-weight: 600; color: var(--text); letter-spacing: 0.02em; font-size: 18px; margin-bottom: 22px; }
+    .auth-error { color: var(--coral); font-size: 11.5px; margin-top: 10px; min-height: 14px; }
+    .auth-switch { font-size: 12px; color: var(--text-dim); margin-top: 16px; }
+    .auth-switch span { color: var(--cyan); cursor: pointer; text-decoration: underline; }
+    
+    .api-key-panel { display: flex; align-items: center; gap: 10px; margin-top: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 16px; width: fit-content; backdrop-filter: blur(8px); }
+    .api-key-panel .ak-label { font-size: 10px; letter-spacing: 0.1em; color: var(--text-faint); text-transform: uppercase; }
+    .api-key-panel code { font-family: var(--font-mono); font-size: 12px; color: var(--text); background: rgba(6,10,18,0.6); padding: 5px 11px; border-radius: var(--radius-sm); }
+  </style>
+</head>
+<body>
+
+<div id="auth-screen">
+  <div class="auth-card">
+    <h2>Connect to Log Tunnel</h2>
+    <div id="login-form">
+      <input type="email" id="login-email" class="field" placeholder="email">
+      <input type="password" id="login-password" class="field" placeholder="password">
+      <button id="btn-login" class="btn" style="width:100%;padding:11px;">Log in</button>
+      <p id="auth-error" class="auth-error"></p>
+      <p class="auth-switch">No account? <span id="show-signup">Sign up</span></p>
+    </div>
+    <div id="signup-form" style="display:none;">
+      <input type="text" id="signup-org" class="field" placeholder="organization name">
+      <input type="email" id="signup-email" class="field" placeholder="email">
+      <input type="password" id="signup-password" class="field" placeholder="password">
+      <button id="btn-signup" class="btn" style="width:100%;padding:11px;">Create account</button>
+      <p id="signup-error" class="auth-error"></p>
+      <p class="auth-switch">Already have an account? <span id="show-login">Log in</span></p>
+    </div>
+  </div>
+</div>
+
+<!-- 3D WebGL Canvas targets this element -->
+<canvas id="scene"></canvas>
+
+<div class="overlay">
+  <header>
+    <div class="brand">
+      <div class="brand-icon">◈</div>
+      <div>
+        <h1>Log Tunnel</h1>
+        <div class="sub">Observability Stream</div>
+      </div>
+    </div>
+    <nav class="tab-nav" id="tab-nav">
+      <button class="tab-btn active" data-tab="dashboard">Dashboard</button>
+      <button class="tab-btn" data-tab="history" disabled title="Check API Docs for history">History</button>
+      <button class="tab-btn" data-tab="alerts" disabled title="Check API Docs for alerts">Alerts</button>
+    </nav>
+    <div class="stats">
+      <div class="stat-pill">
+        <span class="label">Queued</span>
+        <span class="value" id="stat-queued">0</span>
+      </div>
+      <div class="stat-pill">
+        <span class="label">Processed</span>
+        <span class="value" id="stat-processed">0</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="api-key-panel" id="api-key-panel">
+    <span class="ak-label">API key</span>
+    <code id="api-key-display"></code>
+    <button id="btn-copy-key" class="btn">Copy</button>
+  </div>
+
+  <div id="tab-dashboard" class="tab-panel" style="display:flex; flex-direction:column; flex:1; min-height:0;">
+    <div class="filters">
+      <span id="conn-status">connecting…</span>
+    </div>
+
+    <div class="legend">
+      <span><span class="dot-key" style="background:#29D7FF"></span>info</span>
+      <span><span class="dot-key" style="background:#FFD84D"></span>warning</span>
+      <span><span class="dot-key" style="background:#FF4D67"></span>error</span>
+    </div>
+
+    <div class="pipeline">
+      <div class="stage">
+        <div class="lamp-housing"><div class="lamp" id="lamp-producer"></div></div>
+        <div class="stage-label">Inject</div>
+        <div class="stage-sub">POST</div>
+      </div>
+      <div class="connector"></div>
+      <div class="stage">
+        <div class="lamp-housing"><div class="lamp" id="lamp-queue"></div></div>
+        <div class="stage-label">Queue</div>
+        <div class="queue-badge" id="queue-depth">0 waiting</div>
+      </div>
+      <div class="connector"></div>
+      <div class="stage">
+        <div class="lamp-housing"><div class="lamp" id="lamp-worker"></div></div>
+        <div class="stage-label" id="processed-label">Processed</div>
+        <div class="stage-sub">in DB</div>
+      </div>
+    </div>
+
+    <div class="bottom-section">
+      <div class="log-panel">
+        <h2>Recent activity</h2>
+        <div class="log-list" id="log-list"></div>
+      </div>
+
+      <div class="detail-panel" id="detail-panel">
+        <div class="d-top">
+          <div>
+            <div class="d-service" id="d-service"></div>
+            <div class="d-time" id="d-time"></div>
+          </div>
+          <span class="d-level" id="d-level"></span>
+        </div>
+        <div class="d-message" id="d-message"></div>
+        <div class="d-close" id="d-close">close ✕</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   CONSTANTS & AUTH SETUP
+   ============================================================ */
+const API_BASE = 'http://localhost:5001';
+const LEVEL_COLOR = { info: '#29D7FF', warning: '#FFD84D', error: '#FF4D67' };
+
+let API_KEY = null;
+let socket = null;
+
+// UI State
+let logs = []; 
+let selectedId = null;
+const seenTokens = new Set();
+const seenIds = new Set();
+
+let totalQueuedCount = 0;
+let totalProcessedCount = 0;
+window.gateHeldNow = false;
+
+// Auth UI Logic
+document.getElementById('show-signup').onclick = () => { document.getElementById('login-form').style.display = 'none'; document.getElementById('signup-form').style.display = 'block'; };
+document.getElementById('show-login').onclick = () => { document.getElementById('signup-form').style.display = 'none'; document.getElementById('login-form').style.display = 'block'; };
+
+document.getElementById('btn-login').onclick = async () => {
+  const email = document.getElementById('login-email').value;
+  const password = document.getElementById('login-password').value;
+  try {
+    const res = await fetch(`${API_BASE}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ email, password }) });
+    if (!res.ok) { document.getElementById('auth-error').textContent = (await res.json()).error || 'Login failed'; return; }
+    await completeLogin();
+  } catch (err) { document.getElementById('auth-error').textContent = 'Server unreachable'; }
+};
+
+document.getElementById('btn-copy-key').onclick = () => {
+  navigator.clipboard.writeText(API_KEY);
+  const btn = document.getElementById('btn-copy-key');
+  const original = btn.textContent;
+  btn.textContent = 'Copied!';
+  setTimeout(() => { btn.textContent = original; }, 1200);
+};
+
+async function completeLogin() {
+  const res = await fetch(`${API_BASE}/me`, { credentials: 'include' });
+  const data = await res.json();
+  API_KEY = data.api_key;
+  document.getElementById('api-key-display').textContent = API_KEY;
+  document.getElementById('auth-screen').style.display = 'none';
+  initDashboard();
+}
+
+/* ============================================================
+   UI PANEL UPDATES
+   ============================================================ */
+function flashLamp(id, cls, ms = 400) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.add(cls);
+  setTimeout(() => el.classList.remove(cls), ms);
+}
+
+async function pollQueueDepth() {
+  try {
+    const res = await fetch(`${API_BASE}/queue-depth`);
+    const data = await res.json();
+  const visualWaiting = particles.filter(p => p.stage === 'holding' && !p.releaseOnQueue).length;
+    const totalDepth = data.depth + visualWaiting;
+    document.getElementById('queue-depth').textContent = `${totalDepth} waiting`;
+    document.getElementById('lamp-queue').classList.toggle('lit-red', totalDepth > 0 || window.gateHeldNow);
+  } catch (err) {}
+}
+
+function refreshSidePanels() {
+  document.getElementById('stat-queued').textContent = totalQueuedCount;
+  document.getElementById('stat-processed').textContent = totalProcessedCount;
+  const processedLabel = document.getElementById('processed-label');
+  if (processedLabel) processedLabel.textContent = `${totalProcessedCount} processed`;
+  
+  const listEl = document.getElementById('log-list');
+  listEl.innerHTML = '';
+  logs.slice(-12).reverse().forEach(log => {
+    const row = document.createElement('div');
+    row.className = 'log-row';
+    row.innerHTML = `<span class="svc">${log.service}</span><span class="lvl-${log.level}" style="color:${LEVEL_COLOR[log.level]}">${log.level}</span>`;
+    row.onclick = () => showDetail(log);
+    listEl.appendChild(row);
+  });
+}
+
+function showDetail(log) {
+  selectedId = log.client_token || log.id;
+  const panel = document.getElementById('detail-panel');
+  panel.classList.add('show');
+  document.getElementById('d-service').textContent = log.service;
+  document.getElementById('d-time').textContent = log.time || "Processing...";
+  document.getElementById('d-message').textContent = log.message;
+  const lvlEl = document.getElementById('d-level');
+  lvlEl.textContent = log.level;
+  lvlEl.className = 'd-level ' + log.level;
+  lvlEl.style.color = LEVEL_COLOR[log.level];
+  lvlEl.style.borderColor = LEVEL_COLOR[log.level];
+}
+
+document.getElementById('d-close').onclick = () => {
+  selectedId = null;
+  document.getElementById('detail-panel').classList.remove('show');
+};
+
+/* ============================================================
+   THREE.JS 3D ENVIRONMENT & ANIMATION
+   ============================================================ */
+const canvas = document.getElementById('scene');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#060613');
+scene.fog = new THREE.Fog('#060613', 20, 60);
+
+const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 10, 20);
+
+const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+if ("outputColorSpace" in renderer) {
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+} else {
+    renderer.outputEncoding = THREE.sRGBEncoding;
+}
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.target.set(0, 1.2, 0);
+
+window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// Scene Layout Config
+const injectPos = new THREE.Vector3(-8, 1.2, 0);
+const queuePos = new THREE.Vector3(0, 1.2, 0);
+const processedPos = new THREE.Vector3(8, 1.2, 0);
+
+// Helper Functions
+const pointAlong = (a, b, t) => {
+    const p = new THREE.Vector3().lerpVectors(a, b, t);
+    p.y += Math.sin(t * Math.PI) * 1.1; // Arch trajectory
+    return p;
+};
+
+const makeLabelSprite = (label) => {
+    const c = document.createElement("canvas");
+    c.width = 512; c.height = 128;
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "rgba(5, 5, 17, 0.65)";
+    ctx.fillRect(20, 18, 472, 92);
+    ctx.strokeStyle = "#4de9ff";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(20, 18, 472, 92);
+    ctx.fillStyle = "#e7f8ff";
+    ctx.font = "700 54px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, 256, 66);
+    
+    const texture = new THREE.CanvasTexture(c);
+    const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
+    const sprite = new THREE.Sprite(material);
+    sprite.scale.set(4.4, 1.1, 1);
+    return sprite;
+};
+
+const createNode = (pos, baseColor, emissiveColor, variant, label) => {
+    const group = new THREE.Group();
+    group.position.copy(pos);
+
+    let bodyGeo;
+    if (variant === "inject") bodyGeo = new THREE.BoxGeometry(2.1, 3.6, 2.1);
+    else if (variant === "queue") bodyGeo = new THREE.CylinderGeometry(1.35, 1.1, 3.2, 12);
+    else bodyGeo = new THREE.OctahedronGeometry(1.65, 0);
+
+    const bodyMat = new THREE.MeshStandardMaterial({
+        color: baseColor, emissive: emissiveColor, emissiveIntensity: 0.35,
+        metalness: 0.65, roughness: 0.25
+    });
+    
+    const bodyMesh = new THREE.Mesh(bodyGeo, bodyMat);
+    if (variant === "processed") bodyMesh.position.y = 0.8;
+    group.add(bodyMesh);
+
+    const ringGeo = new THREE.TorusGeometry(1.6, 0.08, 10, 36);
+    const ringMat = new THREE.MeshStandardMaterial({
+        color: emissiveColor, emissive: emissiveColor, emissiveIntensity: 1.2,
+        transparent: true, opacity: 0.75
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = variant === "processed" ? 0.8 : 0.2;
+    group.add(ring);
+
+    const labelSprite = makeLabelSprite(label);
+    labelSprite.position.set(0, 3.25, 0);
+    group.add(labelSprite);
+    scene.add(group);
+};
+
+// Build Environment
+createNode(injectPos, "#100f1f", "#33d9ff", "inject", "Inject");
+createNode(queuePos, "#181226", "#d45cff", "queue", "Queue");
+createNode(processedPos, "#111a21", "#57ff9f", "processed", "Processed");
+
+const floorGrid = new THREE.GridHelper(80, 80, '#3B2A61', '#3B2A61');
+floorGrid.material.transparent = true;
+floorGrid.material.opacity = 0.35;
+floorGrid.position.y = -0.02;
+scene.add(floorGrid);
+
+const floorGeo = new THREE.PlaneGeometry(80, 80);
+const floorMat = new THREE.MeshStandardMaterial({ color: "#050510", roughness: 0.9, metalness: 0.1 });
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = false;
+floor.position.y = -0.03;
+scene.add(floor);
+
+// Tubes connecting nodes
+const tubeMaterial = new THREE.MeshStandardMaterial({
+    color: '#7F4BFF', emissive: '#7F4BFF', emissiveIntensity: 1.15,
+    transparent: true, opacity: 0.44, metalness: 0.25, roughness: 0.35
+});
+
+const createTube = (a, b) => {
+    const path = new THREE.CatmullRomCurve3([a.clone(), pointAlong(a, b, 0.5), b.clone()]);
+    const geometry = new THREE.TubeGeometry(path, 60, 0.22, 16, false);
+    const tube = new THREE.Mesh(geometry, tubeMaterial);
+    scene.add(tube);
+};
+createTube(injectPos, queuePos);
+createTube(queuePos, processedPos);
+
+// Lighting
+scene.add(new THREE.AmbientLight("#7d69ff", 0.38));
+const keyLight = new THREE.PointLight("#3fd3ff", 1.5, 45);
+keyLight.position.set(-11, 7, 8);
+scene.add(keyLight);
+const fillLight = new THREE.PointLight("#cf4bff", 1.3, 40);
+fillLight.position.set(0, 9, 2);
+scene.add(fillLight);
+const rimLight = new THREE.PointLight("#66ffbc", 1.1, 35);
+rimLight.position.set(12, 8, -1);
+scene.add(rimLight);
+
+// 3D Particles State
+// 3D Particles State
+let particles = [];
+const particleGeo = new THREE.SphereGeometry(0.28, 20, 20);
+
+// NEW: Visual Stagger Queue to prevent clumping
+const visualSpawnQueue = [];
+let isSpawning = false;
+
+// NEW: Memory bank to catch ultra-fast database processing
+const pendingVisualReleases = new Set();
+
+function processSpawnQueue() {
+    if (visualSpawnQueue.length === 0) {
+        isSpawning = false;
+        return;
+    }
+    isSpawning = true;
+    const log = visualSpawnQueue.shift();
+    spawnQueuedParticle(log);
+    
+    // Delay each sphere by 120ms so they form a neat line
+    setTimeout(processSpawnQueue, 120);
+}
+
+function queueParticleSpawn(log) {
+    visualSpawnQueue.push(log);
+    if (!isSpawning) processSpawnQueue();
+}
+
+function spawnQueuedParticle(log) {
+    const color = LEVEL_COLOR[log.level] || LEVEL_COLOR.info;
+    const mat = new THREE.MeshStandardMaterial({
+        color: color, emissive: color, emissiveIntensity: 1.4,
+        transparent: true, opacity: 0.96
+    });
+    
+    const mesh = new THREE.Mesh(particleGeo, mat);
+    mesh.position.copy(injectPos);
+    scene.add(mesh);
+
+    particles.push({
+        mesh: mesh,
+        idKey: log.client_token || log.id,
+        severity: log.level,
+        stage: "toQueue",
+        progress: 0,
+        // FIXED: Hyper-speed injection (from 0.3 to 3.0+)
+        travelSpeed: 3.5 + Math.random() * 1.5, 
+        holdAngle: Math.random() * Math.PI * 2,
+        holdRadius: 1 + Math.random() * 0.75,
+        holdSpeed: 0.9 + Math.random() * 0.8,
+        releaseOnQueue: false
+    });
+}
+
+function releaseParticle(apiLog) {
+    const idKey = apiLog.client_token || apiLog.id; 
+    if (!idKey) return;
+    
+    // Drop the ID in the memory bank instead of searching for the 3D sphere
+    pendingVisualReleases.add(idKey);
+}
+
+// 3D Raycasting for Clicks
+canvas.addEventListener('click', (e) => {
+    const mouse = new THREE.Vector2();
+    mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(mouse, camera);
+
+    const intersects = raycaster.intersectObjects(particles.map(p => p.mesh));
+    if (intersects.length > 0) {
+        const hitMesh = intersects[0].object;
+        const hitParticle = particles.find(p => p.mesh === hitMesh);
+        if (hitParticle && hitParticle.idKey) {
+            const uiLog = logs.find(l => l.client_token === hitParticle.idKey || l.id === hitParticle.idKey);
+            if (uiLog) showDetail(uiLog);
+        }
+    } else {
+        selectedId = null;
+        document.getElementById('detail-panel').classList.remove('show');
+    }
+});
+
+// Render Loop
+const clock = new THREE.Clock();
+let prev = performance.now();
+
+function animate() {
+    requestAnimationFrame(animate);
+    
+    const now = performance.now();
+    const delta = Math.min(0.05, (now - prev) / 1000);
+    prev = now;
+    const elapsed = clock.getElapsedTime();
+
+    let anyHeldThisFrame = false;
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        
+        // Selection visual bump
+        const isSelected = p.idKey && p.idKey === selectedId;
+        const baseScale = isSelected ? 2.0 : 1.0;
+
+        if (p.stage === "toQueue") {
+            p.progress += delta * p.travelSpeed; 
+            if (p.progress >= 1) {
+                p.progress = 1;
+                p.stage = "holding";
+                p.reachedQueueAt = now; // NEW: Record the exact millisecond it arrived
+            }
+            p.mesh.position.copy(pointAlong(injectPos, queuePos, p.progress));
+            p.mesh.scale.setScalar(baseScale);
+            
+        } else if (p.stage === "holding") {
+            anyHeldThisFrame = true;
+            p.holdAngle += delta * p.holdSpeed;
+            p.mesh.position.set(
+                queuePos.x + Math.cos(p.holdAngle) * p.holdRadius,
+                queuePos.y + 0.5 + Math.sin(elapsed * 2 + p.holdAngle) * 0.2,
+                queuePos.z + Math.sin(p.holdAngle) * p.holdRadius
+            );
+            p.mesh.scale.setScalar(baseScale * (1 + Math.sin(elapsed * 4 + p.holdAngle) * 0.1));
+            
+            // NEW: Cinematic Release Logic
+            // The sphere must be approved by the DB, AND orbit for at least 400ms
+            if (pendingVisualReleases.has(p.idKey) && (now - p.reachedQueueAt) > 400) {
+                pendingVisualReleases.delete(p.idKey);
+                p.stage = "toProcessed";
+                p.progress = 0;
+            }
+            
+        } else if (p.stage === "toProcessed") {
+            p.progress += delta * (p.travelSpeed * 1.5); // FIXED: Use random speed
+            const pathT = Math.min(1, p.progress);
+            p.mesh.position.copy(pointAlong(queuePos, processedPos, pathT));
+            
+            // Shrink out at the end
+            const scale = pathT > 0.8 ? baseScale - (pathT - 0.8) / 0.2 * baseScale : baseScale;
+            p.mesh.scale.setScalar(Math.max(0.001, scale));
+            
+            if (pathT >= 1) p.stage = "done";
+        }
+
+        if (p.stage === "done") {
+            scene.remove(p.mesh);
+            p.mesh.material.dispose();
+            particles.splice(i, 1);
+        }
+    }
+    
+    window.gateHeldNow = anyHeldThisFrame;
+    controls.update();
+    renderer.render(scene, camera);
+}
+animate();
+setInterval(refreshSidePanels, 500);
+
+/* ============================================================
+   DASHBOARD STARTUP & WEBSOCKETS
+   ============================================================ */
+function initDashboard() {
+  socket = io(API_BASE, { withCredentials: true });
+  pollQueueDepth();
+  setInterval(pollQueueDepth, 1000);
+
+  socket.on('connect', () => {
+    document.getElementById('conn-status').textContent = 'connected';
+    document.getElementById('conn-status').style.color = '#4dd9ff';
+  });
+
+  socket.on('disconnect', () => {
+    document.getElementById('conn-status').textContent = 'offline';
+    document.getElementById('conn-status').style.color = '#ff6b6b';
+  });
+
+  socket.on('log_queued', (log) => {
+    totalQueuedCount += 1;
+    flashLamp('lamp-producer', 'lit-cyan', 350);
+
+    if (seenTokens.has(log.client_token)) return;
+    seenTokens.add(log.client_token);
+    seenIds.add(log.client_token);
+    
+    logs.push({ ...log, id: log.client_token, clientToken: log.client_token, state: 'pre-queue' });
+    if (logs.length > 200) logs.shift();
+
+    // FIXED: Use the stagger queue
+    queueParticleSpawn(log);
+  });
+
+  socket.on('new_log', (apiLog) => {
+    totalProcessedCount += 1;
+    flashLamp('lamp-worker', 'lit-green', 400);
+
+    const matchId = apiLog.client_token || apiLog.id;
+    const pending = logs.find(l => (l.clientToken === matchId || l.id === matchId) && l.state === 'pre-queue');
+    
+    if (pending) {
+      seenIds.delete(pending.id);
+      Object.assign(pending, apiLog, { state: 'post-queue' });
+      seenIds.add(apiLog.id);
+    } else {
+      logs.push({ ...apiLog, clientToken: matchId, state: 'post-queue' });
+      if (logs.length > 200) logs.shift();
+      
+      // FIXED: Use the stagger queue for out-of-order logs
+      queueParticleSpawn(apiLog);
+    }
+    
+    releaseParticle(apiLog);
+  });
+}
+</script>
+</body>
+</html>

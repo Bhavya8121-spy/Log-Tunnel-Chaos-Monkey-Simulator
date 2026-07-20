@@ -1,0 +1,104 @@
+# Deploys Fluent Bit on every node to tail every pod's stdout/stderr and
+# forward batches to Log Tunnel's /logs/batch endpoint. Apps in the
+# cluster don't change at all -- they just print to stdout/stderr.
+#
+# Apply with:
+#   kubectl create secret generic log-tunnel-api-key \
+#     --from-literal=api-key=<your Log Tunnel API key>
+#   kubectl apply -f fluent-bit-configmap.yaml   # (fluent-bit.conf / parsers.conf / reshape.lua as a ConfigMap)
+#   kubectl apply -f fluent-bit-daemonset.yaml
+
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: log-tunnel-fluent-bit
+  namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: log-tunnel-fluent-bit
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: log-tunnel-fluent-bit
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: log-tunnel-fluent-bit
+subjects:
+  - kind: ServiceAccount
+    name: log-tunnel-fluent-bit
+    namespace: kube-system
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: log-tunnel-fluent-bit
+  namespace: kube-system
+spec:
+  selector:
+    matchLabels:
+      app: log-tunnel-fluent-bit
+  template:
+    metadata:
+      labels:
+        app: log-tunnel-fluent-bit
+    spec:
+      serviceAccountName: log-tunnel-fluent-bit
+      tolerations:
+        - operator: Exists   # run on every node, including tainted control-plane nodes
+      containers:
+        - name: fluent-bit
+          image: fluent/fluent-bit:3.1
+          env:
+            - name: LOG_TUNNEL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: log-tunnel-api-key
+                  key: api-key
+          resources:
+            limits:
+              memory: 200Mi
+            requests:
+              cpu: 50m
+              memory: 100Mi
+          volumeMounts:
+            - name: varlog
+              mountPath: /var/log
+              readOnly: true
+            - name: varlibdockercontainers
+              mountPath: /var/lib/docker/containers
+              readOnly: true
+            - name: fluent-bit-config
+              mountPath: /fluent-bit/etc/
+      volumes:
+        - name: varlog
+          hostPath:
+            path: /var/log
+        - name: varlibdockercontainers
+          hostPath:
+            path: /var/lib/docker/containers
+        - name: fluent-bit-config
+          configMap:
+            name: log-tunnel-fluent-bit-config
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: log-tunnel-fluent-bit-config
+  namespace: kube-system
+data:
+  fluent-bit.conf: |
+    # See sidecar/fluent-bit.conf in the repo for the annotated version --
+    # copy its contents here (or generate this ConfigMap from that file
+    # with `kubectl create configmap ... --from-file=`).
+  parsers.conf: |
+    # See sidecar/parsers.conf in the repo.
+  reshape.lua: |
+    # See sidecar/reshape.lua in the repo.

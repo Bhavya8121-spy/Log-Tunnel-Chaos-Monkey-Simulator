@@ -2,7 +2,7 @@
 
 A real-time log pipeline, plus a "Chaos Monkey" panel for breaking things on purpose and watching the system react.
 
-![demo](docs/demo.gif)
+![demo](docs/demo.mp4)
 <!-- swap this for an actual screen recording of the chaos panel — this is the first thing people will look at -->
 
 ## What this actually is

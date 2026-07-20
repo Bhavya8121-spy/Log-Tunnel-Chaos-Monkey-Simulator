@@ -1,13 +1,13 @@
 # Log Tunnel
 
-A real-time log pipeline with a live 3D visualization on top, plus a "Chaos Monkey" panel for breaking things on purpose and watching the system react.
+A real-time log pipeline, plus a "Chaos Monkey" panel for breaking things on purpose and watching the system react.
 
 ![demo](docs/demo.gif)
-<!-- swap this for an actual screen recording of the chaos panel + 3D view reacting — this is the first thing people will look at -->
+<!-- swap this for an actual screen recording of the chaos panel — this is the first thing people will look at -->
 
 ## What this actually is
 
-I built this to understand how a production logging pipeline works end to end — not "the app prints an error somewhere," but the full path: an app throws, a Python shipper picks it up, it lands in Postgres, and a websocket streams the current queue depth out to a browser, where it renders as a live 3D scene.
+I built this to understand how a production logging pipeline works end to end — not "the app prints an error somewhere," but the full path: an app throws, a Python shipper picks it up, it lands in Postgres, and a websocket streams the current queue depth out to a browser.
 
 Instead of sitting around waiting for a real bug to show up to test any of this, I added a small control panel — the **Chaos Monkey Gateway** — that lets me fire fake failures (a dropped DB connection, a payment timeout, a slow query) at a mock e-commerce API on demand, and watch the dashboard respond in real time.
 

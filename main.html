@@ -1,10 +1,16 @@
+<!-- main.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <title>Live Observability & Chaos Monkey Demo</title>
     <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+        * { 
+            box-sizing: border-box; 
+            margin: 0; 
+            padding: 0; 
+        }
+        
         body { 
             display: flex; 
             flex-direction: column; 
@@ -16,28 +22,23 @@
         
         /* The Top Half: 3D Dashboard */
         .monitor-frame {
-            flex: 6; /* Takes up 60% of the screen */
+            flex: 6;
             width: 100%;
             border: none;
         }
         
         /* The Bottom Half: Control Panel */
         .remote-frame {
-            flex: 4; /* Takes up 40% of the screen */
+            flex: 4;
             width: 100%;
             border: none;
-            border-top: 1px solid rgba(120,190,255,0.34); /* Glowing separator line */
+            border-top: 1px solid rgba(120, 190, 255, 0.34);
             background: #05070d;
         }
     </style>
 </head>
 <body>
-
-    <!-- Top: The Log Tunnel Dashboard -->
-    <iframe class="monitor-frame" src="http://localhost:8080"></iframe>
-
-    <!-- Bottom: The Chaos Monkey Gateway -->
+    <iframe class="monitor-frame" src="http://localhost:8080" allow="clipboard-write"></iframe>
     <iframe class="remote-frame" src="http://localhost:8085"></iframe>
-
 </body>
 </html>

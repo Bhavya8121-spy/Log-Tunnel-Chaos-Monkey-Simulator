@@ -1,6 +1,27 @@
+-- reshape.lua
 -- Reshapes a Fluent Bit record (raw Kubernetes/Docker log + metadata)
--- into the {service, level, message} object Log Tunnel's /logs/batch
--- endpoint expects.
+-- into the {service, level, message} object Log Tunnel's /logs/batch endpoint expects.
+
+local function determine_level(message, original_level)
+    if original_level ~= nil then
+        return string.lower(tostring(original_level))
+    end
+
+    local lower_msg = string.lower(message)
+    local error_keywords = {"error", "exception", "traceback", "fatal", "panic"}
+    
+    for _, keyword in ipairs(error_keywords) do
+        if string.find(lower_msg, keyword) then
+            return "error"
+        end
+    end
+
+    if string.find(lower_msg, "warn") then
+        return "warning"
+    end
+
+    return "info"
+end
 
 function reshape(tag, timestamp, record)
     local service = "unknown"
@@ -12,23 +33,9 @@ function reshape(tag, timestamp, record)
     -- Docker/Kubernetes tail input leaves a trailing newline on each line.
     message = string.gsub(message, "\n$", "")
 
-    local level = "info"
-    if record.level ~= nil then
-        level = string.lower(tostring(record.level))
-    else
-        local lower_msg = string.lower(message)
-        if string.find(lower_msg, "error") or string.find(lower_msg, "exception")
-            or string.find(lower_msg, "traceback") or string.find(lower_msg, "fatal")
-            or string.find(lower_msg, "panic") then
-            level = "error"
-        elseif string.find(lower_msg, "warn") then
-            level = "warning"
-        end
-    end
-
     local new_record = {
         service = service,
-        level = level,
+        level = determine_level(message, record.level),
         message = message
     }
 

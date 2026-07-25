@@ -1,19 +1,20 @@
 # mock_site/mock_app.py
-from flask import Flask
 import logging
 import os
+from flask import Flask
 
 app = Flask(__name__)
 
-
+# Suppress standard Werkzeug output to keep custom logs clean
 log = logging.getLogger('werkzeug')
 log.setLevel(logging.ERROR)
 
-
-# Ensure the log directory exists
 os.makedirs('/var/log/demo', exist_ok=True)
-logging.basicConfig(filename='/var/log/demo/app.log', level=logging.INFO, 
-                    format='%(asctime)s [%(levelname)s] %(message)s')
+logging.basicConfig(
+    filename='/var/log/demo/app.log', 
+    level=logging.INFO, 
+    format='%(asctime)s [%(levelname)s] %(message)s'
+)
 
 @app.route('/')
 def index():

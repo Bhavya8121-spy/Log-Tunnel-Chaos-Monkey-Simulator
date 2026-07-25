@@ -21,7 +21,21 @@ import time
 import secrets
 import threading
 
-cors_origins = os.environ.get("CORS_ORIGINS", "http://localhost:8000,http://localhost:8080,http://localhost:8081").split(",")
+# Defaults to "*" (allow any origin) because this build is meant to run as
+# a public, no-login demo: there's no session cookie in play for the demo
+# flow (see DEMO_API_KEY below), just a Bearer token, so a wildcard origin
+# doesn't expose anything sensitive. Set CORS_ORIGINS to a comma-separated
+# list to lock it down once you're not running an open demo anymore.
+cors_origins_raw = os.environ.get("CORS_ORIGINS", "*")
+cors_origins = cors_origins_raw if cors_origins_raw.strip() == "*" else cors_origins_raw.split(",")
+
+# The API key for the shared "Public Demo" organization every anonymous
+# visitor is bootstrapped into -- see ensure_demo_org() and GET /demo/key.
+# It's deliberately a plain, human-readable string rather than a secret:
+# anyone who "guesses" it just lands in the same public demo org everyone
+# else is already in, so there's nothing to protect by obscuring it.
+DEMO_API_KEY = os.environ.get("DEMO_API_KEY", "log-tunnel-public-demo")
+DEMO_ORG_NAME = "Public Demo"
 
 app = Flask(__name__)
 CORS(app, supports_credentials=True, origins=cors_origins)
@@ -81,6 +95,13 @@ def init_db():
                 api_key TEXT UNIQUE NOT NULL
             )
         """)
+        # Provision the shared public-demo org so anonymous visitors have
+        # somewhere to land immediately -- no signup required. Re-running
+        # this on every startup is safe/a no-op once the row exists.
+        cur.execute(
+            "INSERT INTO organizations (name, api_key) VALUES (%s, %s) ON CONFLICT (api_key) DO NOTHING",
+            (DEMO_ORG_NAME, DEMO_API_KEY)
+        )
         cur.execute("""
             CREATE TABLE IF NOT EXISTS users (
                 id SERIAL PRIMARY KEY,
@@ -145,6 +166,25 @@ def load_user(user_id):
 _api_key_cache = {}
 _api_key_cache_lock = threading.Lock()
 
+_visitor_count = 0
+_visitor_count_lock = threading.Lock()
+
+@socketio.on("connect")
+def handle_socket_connect():
+    global _visitor_count
+    with _visitor_count_lock:
+        _visitor_count += 1
+        count = _visitor_count
+    socketio.emit("visitor_count", {"count": count})
+
+@socketio.on("disconnect")
+def handle_socket_disconnect():
+    global _visitor_count
+    with _visitor_count_lock:
+        _visitor_count = max(0, _visitor_count - 1)
+        count = _visitor_count
+    socketio.emit("visitor_count", {"count": count})
+
 def require_api_key(view_func):
     """STEP 2.1: protects /logs (and other org-scoped routes) via an
     Authorization: Bearer <api_key> header.
@@ -189,6 +229,13 @@ def require_api_key(view_func):
 @app.route("/docs")
 def docs():
     return app.send_static_file("docs.html")
+
+@app.route("/demo/key")
+def demo_key():
+    """Public, unauthenticated: hands the frontend the shared 'Public Demo'
+    organization's API key so the dashboard can start streaming immediately
+    instead of gating on /login or /signup. See DEMO_API_KEY above."""
+    return {"api_key": DEMO_API_KEY, "organization_name": DEMO_ORG_NAME}
 
 def _queue_one_log(organization_id, service, level, message):
     """Shared by /logs and /logs/batch: rate-limit, stamp a client_token,

@@ -1,5 +1,5 @@
 services:
-
+  # --- Core Log Tunnel Services ---
   webserver:
     image: nginx:alpine
     container_name: html_web_site
@@ -7,13 +7,14 @@ services:
       - "8080:80"
     volumes:
       - ./index.html:/usr/share/nginx/html/index.html:ro
+
   web:
     build: .
     command: gunicorn --worker-class eventlet -w 1 --bind 0.0.0.0:5000 app:app
     ports:
-    - "5001:5000"
+      - "5001:5000"
     environment:
-    - DB_PASSWORD=${DB_PASSWORD}
+      - DB_PASSWORD=${DB_PASSWORD}
     depends_on:
       db:
         condition: service_healthy
@@ -30,8 +31,10 @@ services:
       test: ["CMD", "pg_isready", "-U", "postgres"]
       interval: 5s
       retries: 5
+
   redis:
     image: redis:7
+
   worker:
     build: .
     command: python -u worker.py
@@ -49,5 +52,46 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+
+  # --- Demo / Simulator Services ---
+  gateway-portal:
+    image: python:3.12-slim
+    container_name: gateway-portal
+    ports:
+      - "8085:8085"
+    volumes:
+      - ./gateway:/app
+    working_dir: /app
+    environment:
+      - LOG_TUNNEL_API_KEY=${LOG_TUNNEL_API_KEY}
+    command: /bin/sh -c "pip install flask requests && python gateway.py"
+
+  my-company-website:
+    image: python:3.12-slim
+    container_name: my-company-website
+    ports:
+      - "8082:80"
+    volumes:
+      - web-logs:/var/log/demo
+      - ./mock_site:/app
+    working_dir: /app
+    command: /bin/sh -c "pip install flask && python mock_app.py"
+
+  company-log-shipper:
+    image: python:3.12-slim
+    container_name: company-log-shipper
+    volumes:
+      - web-logs:/var/log/demo:ro
+      - ./ship_logs.py:/app/ship_logs.py
+    working_dir: /app
+    environment:
+      # Use internal Docker networking instead of host.docker.internal
+      - LOG_TUNNEL_API_URL=http://web:5000/logs/batch 
+      - LOG_TUNNEL_API_KEY=${LOG_TUNNEL_API_KEY}
+    command: /bin/sh -c "pip install requests && python -u ship_logs.py"
+    depends_on:
+      - web
+
 volumes:
   pgdata:
+  web-logs:

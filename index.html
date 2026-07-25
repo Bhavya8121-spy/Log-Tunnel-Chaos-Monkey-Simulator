@@ -64,7 +64,7 @@
     }
     
     /* ---- shared surface language ---- */
-    .btn, .field, header, .filters, .legend, .pipeline, .bottom-section, .tab-nav, .tab-panel, .api-key-panel {
+    .btn, .field, header, .filters, .legend, .pipeline, .bottom-section, .tab-nav, .tab-panel {
       pointer-events: auto; /* Re-enable clicks for actual UI elements */
     }
     
@@ -136,40 +136,12 @@
     .tab-btn.active { background: rgba(41,215,255,0.14); border-color: var(--cyan); color: #eafcff; }
     .tab-badge { background: var(--coral); color: #fff; font-size: 9px; border-radius: 10px; padding: 1px 6px; margin-left: 6px; }
     
-    #auth-screen { position: fixed; inset: 0; z-index: 100; background: radial-gradient(ellipse at 50% 30%, #0b1526 0%, var(--bg-0) 70%); display: flex; align-items: center; justify-content: center; font-family: var(--font-sans); pointer-events: auto; }
-    .auth-card { width: 360px; background: var(--surface-strong); border: 1px solid var(--border-strong); border-radius: 14px; padding: 32px; backdrop-filter: blur(14px); }
-    .auth-card h2 { font-family: var(--font-display); font-weight: 600; color: var(--text); letter-spacing: 0.02em; font-size: 18px; margin-bottom: 22px; }
-    .auth-error { color: var(--coral); font-size: 11.5px; margin-top: 10px; min-height: 14px; }
-    .auth-switch { font-size: 12px; color: var(--text-dim); margin-top: 16px; }
-    .auth-switch span { color: var(--cyan); cursor: pointer; text-decoration: underline; }
-    
-    .api-key-panel { display: flex; align-items: center; gap: 10px; margin-top: 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 16px; width: fit-content; backdrop-filter: blur(8px); }
-    .api-key-panel .ak-label { font-size: 10px; letter-spacing: 0.1em; color: var(--text-faint); text-transform: uppercase; }
-    .api-key-panel code { font-family: var(--font-mono); font-size: 12px; color: var(--text); background: rgba(6,10,18,0.6); padding: 5px 11px; border-radius: var(--radius-sm); }
+    .visitor-pill { display: flex; align-items: center; gap: 7px; }
+    .visitor-pill .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 8px 2px rgba(87,255,159,0.8); animation: pulse-dot 1.8s ease-in-out infinite; }
+    @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
   </style>
 </head>
 <body>
-
-<div id="auth-screen">
-  <div class="auth-card">
-    <h2>Connect to Log Tunnel</h2>
-    <div id="login-form">
-      <input type="email" id="login-email" class="field" placeholder="email">
-      <input type="password" id="login-password" class="field" placeholder="password">
-      <button id="btn-login" class="btn" style="width:100%;padding:11px;">Log in</button>
-      <p id="auth-error" class="auth-error"></p>
-      <p class="auth-switch">No account? <span id="show-signup">Sign up</span></p>
-    </div>
-    <div id="signup-form" style="display:none;">
-      <input type="text" id="signup-org" class="field" placeholder="organization name">
-      <input type="email" id="signup-email" class="field" placeholder="email">
-      <input type="password" id="signup-password" class="field" placeholder="password">
-      <button id="btn-signup" class="btn" style="width:100%;padding:11px;">Create account</button>
-      <p id="signup-error" class="auth-error"></p>
-      <p class="auth-switch">Already have an account? <span id="show-login">Log in</span></p>
-    </div>
-  </div>
-</div>
 
 <!-- 3D WebGL Canvas targets this element -->
 <canvas id="scene"></canvas>
@@ -190,6 +162,10 @@
     </nav>
     <div class="stats">
       <div class="stat-pill">
+        <span class="label">Watching</span>
+        <span class="value visitor-pill"><span class="live-dot"></span><span id="stat-visitors">1</span></span>
+      </div>
+      <div class="stat-pill">
         <span class="label">Queued</span>
         <span class="value" id="stat-queued">0</span>
       </div>
@@ -199,12 +175,6 @@
       </div>
     </div>
   </header>
-
-  <div class="api-key-panel" id="api-key-panel">
-    <span class="ak-label">API key</span>
-    <code id="api-key-display"></code>
-    <button id="btn-copy-key" class="btn">Copy</button>
-  </div>
 
   <div id="tab-dashboard" class="tab-panel" style="display:flex; flex-direction:column; flex:1; min-height:0;">
     <div class="filters">
@@ -260,9 +230,13 @@
 
 <script>
 /* ============================================================
-   CONSTANTS & AUTH SETUP
+   CONSTANTS & DEMO BOOTSTRAP
    ============================================================ */
-const API_BASE = 'http://localhost:5001';
+// Resolves relative to whatever host the page was actually loaded from
+// (localhost in dev, your VM's IP/domain in prod) instead of a fixed
+// "localhost", which only ever worked for whoever was on the same machine
+// as the server.
+const API_BASE = `${window.location.protocol}//${window.location.hostname}:5001`;
 const LEVEL_COLOR = { info: '#29D7FF', warning: '#FFD84D', error: '#FF4D67' };
 
 let API_KEY = null;
@@ -278,36 +252,21 @@ let totalQueuedCount = 0;
 let totalProcessedCount = 0;
 window.gateHeldNow = false;
 
-// Auth UI Logic
-document.getElementById('show-signup').onclick = () => { document.getElementById('login-form').style.display = 'none'; document.getElementById('signup-form').style.display = 'block'; };
-document.getElementById('show-login').onclick = () => { document.getElementById('signup-form').style.display = 'none'; document.getElementById('login-form').style.display = 'block'; };
-
-document.getElementById('btn-login').onclick = async () => {
-  const email = document.getElementById('login-email').value;
-  const password = document.getElementById('login-password').value;
+// No login/signup: every visitor is dropped straight into the shared
+// "Public Demo" organization's API key (see GET /demo/key in app.py) and
+// the dashboard starts streaming immediately.
+async function bootstrapDemo() {
   try {
-    const res = await fetch(`${API_BASE}/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ email, password }) });
-    if (!res.ok) { document.getElementById('auth-error').textContent = (await res.json()).error || 'Login failed'; return; }
-    await completeLogin();
-  } catch (err) { document.getElementById('auth-error').textContent = 'Server unreachable'; }
-};
-
-document.getElementById('btn-copy-key').onclick = () => {
-  navigator.clipboard.writeText(API_KEY);
-  const btn = document.getElementById('btn-copy-key');
-  const original = btn.textContent;
-  btn.textContent = 'Copied!';
-  setTimeout(() => { btn.textContent = original; }, 1200);
-};
-
-async function completeLogin() {
-  const res = await fetch(`${API_BASE}/me`, { credentials: 'include' });
-  const data = await res.json();
-  API_KEY = data.api_key;
-  document.getElementById('api-key-display').textContent = API_KEY;
-  document.getElementById('auth-screen').style.display = 'none';
+    const res = await fetch(`${API_BASE}/demo/key`);
+    const data = await res.json();
+    API_KEY = data.api_key;
+  } catch (err) {
+    document.getElementById('conn-status').textContent = 'cannot reach API';
+    document.getElementById('conn-status').style.color = '#ff6b6b';
+  }
   initDashboard();
 }
+bootstrapDemo();
 
 /* ============================================================
    UI PANEL UPDATES
@@ -677,7 +636,7 @@ setInterval(refreshSidePanels, 500);
    DASHBOARD STARTUP & WEBSOCKETS
    ============================================================ */
 function initDashboard() {
-  socket = io(API_BASE, { withCredentials: true });
+  socket = io(API_BASE);
   pollQueueDepth();
   setInterval(pollQueueDepth, 1000);
 
@@ -689,6 +648,10 @@ function initDashboard() {
   socket.on('disconnect', () => {
     document.getElementById('conn-status').textContent = 'offline';
     document.getElementById('conn-status').style.color = '#ff6b6b';
+  });
+
+  socket.on('visitor_count', (data) => {
+    document.getElementById('stat-visitors').textContent = Math.max(1, data.count);
   });
 
   socket.on('log_queued', (log) => {

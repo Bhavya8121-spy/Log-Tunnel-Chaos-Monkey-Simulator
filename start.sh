@@ -1,4 +1,7 @@
 #!/bin/bash
+# start.sh
+set -e
+
 echo "◈ Starting Log Tunnel Infrastructure..."
 docker compose up -d
 

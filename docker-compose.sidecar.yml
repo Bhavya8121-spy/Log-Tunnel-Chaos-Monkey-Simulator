@@ -1,14 +1,4 @@
-# Optional overlay: demos the Approach C sidecar locally against your own
-# other Docker containers (not Log Tunnel's own services) -- run alongside
-# whatever apps you want to harvest logs from.
-#
-# Usage:
-#   docker compose -f docker-compose.yml -f docker-compose.sidecar.yml up -d --build
-#
-# The sidecar mounts Docker's own log directory read-only and the docker
-# socket (read-only) so it can resolve container IDs to human-readable
-# service names -- it never needs write access to anything.
-
+# docker-compose.sidecar.yml
 services:
   log-sidecar:
     build:

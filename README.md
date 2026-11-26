@@ -2,6 +2,8 @@
 
 A real-time log pipeline, plus a "Chaos Monkey" panel for breaking things on purpose and watching the system react.
 
+**Try the dashboard live (simulated logs): https://bhavya8121-spy.github.io/Log-Tunnel/** · The Chaos Monkey panel runs locally with Docker, see [Running it](#running-it).
+
 ![demo](docs/demo.gif)
 <!-- swap this for an actual screen recording of the chaos panel — this is the first thing people will look at -->
 

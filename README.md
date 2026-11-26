@@ -2,7 +2,9 @@
 
 A real-time log pipeline, plus a "Chaos Monkey" panel for breaking things on purpose and watching the system react.
 
-**Try the dashboard live (simulated logs): https://bhavya8121-spy.github.io/Log-Tunnel/** · The Chaos Monkey panel runs locally with Docker, see [Running it](#running-it).
+**Live demo: https://bhavya8121-spy.github.io/Log-Tunnel-Chaos-Monkey-Simulator/main.html**
+
+The live demo runs entirely in your browser: press a Chaos Monkey button and watch the log fly through the 3D tunnel. The logs are simulated because GitHub Pages can't host the Flask API, Postgres, Redis or the worker. To run the real pipeline, see [Running it](#running-it).
 
 ![demo](docs/demo.gif)
 <!-- swap this for an actual screen recording of the chaos panel — this is the first thing people will look at -->

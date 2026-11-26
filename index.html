@@ -10,6 +10,7 @@
   <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="config.js"></script>
   
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -310,6 +311,10 @@
   @media (prefers-reduced-motion: reduce) { .visitor-pill .live-dot { animation: none; } }
   #conn-status.ok { color: var(--text-dim); }
   #conn-status.err { color: var(--coral); }
+  .panel-link { font-size: 12px; color: var(--cyan); text-decoration: none; }
+  .panel-link:hover { text-decoration: underline; }
+  .panel-link[hidden] { display: none; }
+  .in-frame .panel-link { display: none; }
 
 </style>
 </head>
@@ -348,6 +353,7 @@
   <div id="tab-dashboard" class="tab-panel" style="display:flex; flex-direction:column; flex:1; min-height:0;">
     <div class="filters">
       <span id="conn-status">connecting…</span>
+      <a id="panel-link" class="panel-link" href="main.html" target="_top" hidden>Open Chaos Monkey panel</a>
       <div class="legend">
       <span><span class="dot-key" style="background:var(--cyan)"></span>info</span>
       <span><span class="dot-key" style="background:var(--amber)"></span>warning</span>
@@ -400,11 +406,15 @@
 /* ============================================================
    CONSTANTS & DEMO BOOTSTRAP
    ============================================================ */
-// Resolves relative to whatever host the page was actually loaded from
-// (localhost in dev, your VM's IP/domain in prod) instead of a fixed
-// "localhost", which only ever worked for whoever was on the same machine
-// as the server.
-const API_BASE = `${window.location.protocol}//${window.location.hostname}:5001`;
+// Where the API lives:
+//   1. window.LOG_TUNNEL_API_BASE from config.js, if you deploy a backend
+//   2. port 5001 on this machine when opened from localhost (docker compose)
+//   3. otherwise (GitHub Pages) nothing: the page runs in DEMO MODE below.
+const IS_LOCAL = ['localhost', '127.0.0.1', ''].includes(window.location.hostname);
+const API_BASE = (window.LOG_TUNNEL_API_BASE ||
+  (IS_LOCAL ? `${window.location.protocol}//${window.location.hostname || 'localhost'}:5001` : '')).replace(/\/$/, '');
+const DEMO = !API_BASE;
+if (window.self !== window.top) document.documentElement.classList.add('in-frame');
 const LEVEL_COLOR = { info: '#29D7FF', warning: '#FFD84D', error: '#FF4D67' };
 
 let API_KEY = null;
@@ -416,6 +426,62 @@ let selectedId = null;
 const seenTokens = new Set();
 const seenIds = new Set();
 
+/* ============================================================
+   DEMO MODE — GitHub Pages, no backend.
+   The Chaos Monkey panel (gateway/panel.html) sends scenarios over a
+   BroadcastChannel; this page turns each one into a log that travels
+   Inject → Queue → Processed exactly like the real socket events.
+   ============================================================ */
+const DEMO_SCENARIOS = {
+  '/':         { level: 'info',    message: 'User visited the storefront.' },
+  '/checkout': { level: 'warning', message: 'Checkout initiated, but inventory is running low for item #482.' },
+  '/pay':      { level: 'error',   message: 'Payment gateway timeout: Upstream Stripe API did not respond in 5000ms.' },
+  '/crash':    { level: 'error',   message: 'FATAL: Database connection lost. psycopg2.OperationalError: server closed the connection unexpectedly.' }
+};
+const demoState = { handlers: {}, queue: 0, nextId: 1 };
+
+function demoSocket() {
+  return {
+    on(event, fn) {
+      (demoState.handlers[event] = demoState.handlers[event] || []).push(fn);
+      if (event === 'connect') setTimeout(fn, 0);
+    }
+  };
+}
+
+function demoEmit(event, data) {
+  (demoState.handlers[event] || []).forEach(fn => fn(data));
+}
+
+function demoInject(route) {
+  const scenario = DEMO_SCENARIOS[route] || DEMO_SCENARIOS['/'];
+  const token = 'demo-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+  const log = { client_token: token, service: 'mock-ecommerce-api', level: scenario.level, message: scenario.message };
+  demoState.queue += 1;
+  demoEmit('log_queued', log);
+  // The worker takes a moment to drain the queue, longer when it's busy.
+  const delay = 700 + Math.random() * 900 + demoState.queue * 120;
+  setTimeout(() => {
+    demoState.queue = Math.max(0, demoState.queue - 1);
+    demoEmit('new_log', { ...log, id: demoState.nextId++, time: new Date().toISOString().slice(0, 19).replace('T', ' ') });
+  }, delay);
+}
+
+function startDemo() {
+  document.getElementById('panel-link').hidden = false;
+  if ('BroadcastChannel' in window) {
+    new BroadcastChannel('log-tunnel-chaos').onmessage = (e) => {
+      if (e.data && e.data.type === 'scenario') demoInject(e.data.route);
+    };
+  }
+  // Light background traffic so the tunnel is never empty, even before
+  // anyone touches the Chaos Monkey panel.
+  (function ambient() {
+    demoInject(Math.random() < 0.85 ? '/' : '/checkout');
+    setTimeout(ambient, 2500 + Math.random() * 3500);
+  })();
+}
+
 let totalQueuedCount = 0;
 let totalProcessedCount = 0;
 window.gateHeldNow = false;
@@ -424,6 +490,12 @@ window.gateHeldNow = false;
 // "Public Demo" organization's API key (see GET /demo/key in app.py) and
 // the dashboard starts streaming immediately.
 async function bootstrapDemo() {
+  if (DEMO) {
+    document.getElementById('conn-status').textContent = 'Demo · simulated logs';
+    initDashboard();
+    startDemo();
+    return;
+  }
   try {
     const res = await fetch(`${API_BASE}/demo/key`);
     const data = await res.json();
@@ -448,8 +520,7 @@ function flashLamp(id, cls, ms = 400) {
 
 async function pollQueueDepth() {
   try {
-    const res = await fetch(`${API_BASE}/queue-depth`);
-    const data = await res.json();
+    const data = DEMO ? { depth: demoState.queue } : await (await fetch(`${API_BASE}/queue-depth`)).json();
   const visualWaiting = particles.filter(p => p.stage === 'holding' && !p.releaseOnQueue).length;
     const totalDepth = data.depth + visualWaiting;
     document.getElementById('queue-depth').textContent = `${totalDepth} waiting`;
@@ -803,12 +874,12 @@ setInterval(refreshSidePanels, 500);
    DASHBOARD STARTUP & WEBSOCKETS
    ============================================================ */
 function initDashboard() {
-  socket = io(API_BASE);
+  socket = DEMO ? demoSocket() : io(API_BASE);
   pollQueueDepth();
   setInterval(pollQueueDepth, 1000);
 
   socket.on('connect', () => {
-    document.getElementById('conn-status').textContent = 'connected';
+    document.getElementById('conn-status').textContent = DEMO ? 'Demo · simulated logs' : 'connected';
     document.getElementById('conn-status').className = 'ok';
   });
 

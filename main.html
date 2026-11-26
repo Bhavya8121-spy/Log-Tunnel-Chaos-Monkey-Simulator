@@ -1,44 +1,28 @@
-<!-- main.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <title>Live Observability & Chaos Monkey Demo</title>
-    <style>
-        * { 
-            box-sizing: border-box; 
-            margin: 0; 
-            padding: 0; 
-        }
-        
-        body { 
-            display: flex; 
-            flex-direction: column; 
-            height: 100vh; 
-            width: 100vw;
-            background: #060613; 
-            overflow: hidden;
-        }
-        
-        /* The Top Half: 3D Dashboard */
-        .monitor-frame {
-            flex: 6;
-            width: 100%;
-            border: none;
-        }
-        
-        /* The Bottom Half: Control Panel */
-        .remote-frame {
-            flex: 4;
-            width: 100%;
-            border: none;
-            border-top: 1px solid rgba(120, 190, 255, 0.34);
-            background: #05070d;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log Tunnel · Chaos Monkey Simulator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { display: flex; flex-direction: column; height: 100vh; width: 100vw; background: #07080b; overflow: hidden; }
+    iframe { width: 100%; border: none; display: block; }
+    .monitor-frame { flex: 6; }
+    .remote-frame { flex: 4; border-top: 1px solid #22262e; background: #07080b; }
+    @media (max-width: 760px) { .monitor-frame { flex: 5; } .remote-frame { flex: 5; } }
+  </style>
 </head>
 <body>
-    <iframe class="monitor-frame" src="http://localhost:8080" allow="clipboard-write"></iframe>
-    <iframe class="remote-frame" src="http://localhost:8085"></iframe>
+  <iframe class="monitor-frame" title="Log Tunnel 3D dashboard" allow="clipboard-write"></iframe>
+  <iframe class="remote-frame" title="Chaos Monkey control panel"></iframe>
+  <script>
+    // Under docker compose each half has its own port; on GitHub Pages both
+    // are static files next to this one and talk over a BroadcastChannel.
+    const host = window.location.hostname;
+    const local = ['localhost', '127.0.0.1'].includes(host) && window.location.port === '3000';
+    document.querySelector('.monitor-frame').src = local ? `http://${host}:8080` : 'index.html';
+    document.querySelector('.remote-frame').src = local ? `http://${host}:8085` : 'gateway/panel.html';
+  </script>
 </body>
 </html>

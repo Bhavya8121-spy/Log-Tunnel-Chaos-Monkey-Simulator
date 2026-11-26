@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chaos Monkey Control Panel</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-0: #07080b;
+      --surface: #101217;
+      --surface-2: #161920;
+      --border: #22262e;
+      --cyan: #4fd8ff;
+      --amber: #f5b14a;
+      --coral: #f26b7a;
+      --mint: #4ade80;
+      --text: #e7e9ee;
+      --text-dim: #9aa1ad;
+      --text-faint: #8b929e;
+      --font-sans: 'Inter', -apple-system, system-ui, sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: var(--bg-0);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      padding: 20px 24px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; display: grid; gap: 20px; grid-template-columns: 1.4fr 1fr; }
+    header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+    h1 { font-size: 16px; font-weight: 600; }
+    h1 .mode { font-weight: 400; color: var(--text-faint); margin-left: 8px; font-size: 13px; }
+    h2 { font-size: 12px; font-weight: 500; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 10px; }
+    .stats { display: flex; gap: 24px; }
+    .stat .label { font-size: 11px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.06em; }
+    .stat .value { font-family: var(--font-mono); font-size: 18px; font-variant-numeric: tabular-nums; }
+    #chaosScore { color: var(--amber); }
+    section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+    p.hint { color: var(--text-dim); font-size: 13px; margin-bottom: 12px; }
+    .scenarios { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    button {
+      font: inherit; font-size: 13px; font-weight: 500;
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px;
+      padding: 9px 12px; cursor: pointer; text-align: left;
+      display: flex; align-items: center; gap: 8px;
+      transition: border-color 150ms, background 150ms;
+    }
+    button:hover { border-color: #3a404b; background: #1b1f27; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+    .info .dot { background: var(--mint); }
+    .warning .dot { background: var(--amber); }
+    .error .dot { background: var(--coral); }
+    button .sub { color: var(--text-faint); font-weight: 400; margin-left: auto; font-family: var(--font-mono); font-size: 11px; }
+    .auto-row { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+    #autoChaosBtn { background: var(--amber); color: #111; border-color: var(--amber); font-weight: 600; }
+    #autoChaosBtn:hover { background: #f8c06a; }
+    #autoChaosBtn.running { background: var(--surface-2); color: var(--coral); border-color: var(--coral); }
+    #simStatus { color: var(--text-dim); font-size: 12px; font-family: var(--font-mono); }
+    .feed { font-family: var(--font-mono); font-size: 12px; list-style: none; max-height: 180px; overflow-y: auto; }
+    .feed li { display: flex; gap: 10px; padding: 3px 0; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .feed time { color: var(--text-faint); flex: none; }
+    .feed .lvl { flex: none; width: 56px; }
+    .feed .lvl.info { color: var(--mint); }
+    .feed .lvl.warning { color: var(--amber); }
+    .feed .lvl.error { color: var(--coral); }
+    .feed .empty { color: var(--text-faint); }
+    .meta { color: var(--text-faint); font-size: 12px; margin-top: 12px; }
+    .meta code { font-family: var(--font-mono); color: var(--text-dim); }
+    .meta a { color: var(--cyan); }
+    #visitorList { color: var(--text-dim); }
+    @media (max-width: 760px) {
+      body { padding: 16px; }
+      .wrap { grid-template-columns: 1fr; }
+      .scenarios { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Chaos Monkey<span class="mode" id="modeLabel"></span></h1>
+      <div class="stats">
+        <div class="stat"><div class="label">Chaos score</div><div class="value" id="chaosScore">0</div></div>
+        <div class="stat"><div class="label">Visitors</div><div class="value" id="visitorCount">1</div></div>
+      </div>
+    </header>
+
+    <section>
+      <h2>Inject a scenario</h2>
+      <p class="hint">Each button hits a route on the mock e-commerce API. Its log travels through the tunnel above.</p>
+      <div class="scenarios">
+        <button class="info" data-route="/"><span class="dot"></span>Normal visit<span class="sub">info</span></button>
+        <button class="warning" data-route="/checkout"><span class="dot"></span>Low inventory<span class="sub">warning</span></button>
+        <button class="error" data-route="/pay"><span class="dot"></span>Payment timeout<span class="sub">error</span></button>
+        <button class="error" data-route="/crash"><span class="dot"></span>Database crash<span class="sub">fatal</span></button>
+      </div>
+      <div class="auto-row">
+        <button id="autoChaosBtn" type="button">Start auto chaos</button>
+        <span id="simStatus"></span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Your recent injections</h2>
+      <ul class="feed" id="feed"><li class="empty">Nothing yet. Pick a scenario.</li></ul>
+      <p class="meta">You are <span id="welcomeNick"></span>. <span id="visitorList"></span></p>
+      <p class="meta" id="liveMeta" hidden>API key locked for this demo: <code id="apiKey"></code></p>
+      <p class="meta" id="demoMeta" hidden>Running in your browser with simulated logs. <a href="https://github.com/Bhavya8121-spy/Log-Tunnel-Chaos-Monkey-Simulator#running-it" target="_blank" rel="noopener">Run the real stack</a> with Docker.</p>
+    </section>
+  </div>
+
+  <script>
+    // LIVE when served by gateway.py (port 8085); otherwise a static demo that
+    // talks to the dashboard over a BroadcastChannel.
+    const LIVE = window.location.port === '8085';
+    const ROUTES = ['/', '/checkout', '/pay', '/crash'];
+    const WEIGHTS = [0.60, 0.20, 0.15, 0.05];
+    const LABELS = {
+      '/': ['info', 'User visited the storefront.'],
+      '/checkout': ['warning', 'Checkout initiated, low inventory for item #482.'],
+      '/pay': ['error', 'Payment gateway timeout (5000ms).'],
+      '/crash': ['error', 'FATAL: Database connection lost.']
+    };
+    const channel = !LIVE && 'BroadcastChannel' in window ? new BroadcastChannel('log-tunnel-chaos') : null;
+    const demo = { score: 0, auto: false, timer: null };
+    const $ = (id) => document.getElementById(id);
+
+    let nickname = null;
+    try { nickname = localStorage.getItem('log_tunnel_nick'); } catch (e) {}
+    if (!nickname) {
+      nickname = 'Agent-' + Math.floor(Math.random() * 9000 + 1000);
+      try { localStorage.setItem('log_tunnel_nick', nickname); } catch (e) {}
+    }
+    $('welcomeNick').textContent = nickname;
+    $('modeLabel').textContent = LIVE ? 'live gateway' : 'demo';
+    $(LIVE ? 'liveMeta' : 'demoMeta').hidden = false;
+
+    function addFeed(route) {
+      const feed = $('feed');
+      const empty = feed.querySelector('.empty');
+      if (empty) empty.remove();
+      const [level, text] = LABELS[route];
+      const li = document.createElement('li');
+      const t = document.createElement('time');
+      t.textContent = new Date().toLocaleTimeString([], { hour12: false });
+      const l = document.createElement('span');
+      l.className = 'lvl ' + level;
+      l.textContent = level;
+      const m = document.createElement('span');
+      m.textContent = text;
+      li.append(t, l, m);
+      feed.prepend(li);
+      while (feed.children.length > 30) feed.lastChild.remove();
+    }
+
+    function render(state) {
+      $('chaosScore').textContent = state.chaos_score;
+      $('visitorCount').textContent = state.visitors.length;
+      const others = state.visitors.filter(v => v !== nickname);
+      $('visitorList').textContent = others.length ? 'Also here: ' + others.join(', ') : '';
+      const btn = $('autoChaosBtn');
+      btn.textContent = state.auto_chaos ? 'Stop auto chaos' : 'Start auto chaos';
+      btn.classList.toggle('running', state.auto_chaos);
+    }
+
+    function demoState() {
+      return { chaos_score: demo.score, auto_chaos: demo.auto, visitors: [nickname] };
+    }
+
+    function demoFire(route, manual) {
+      demo.score += manual ? 10 : 1;
+      if (channel) channel.postMessage({ type: 'scenario', route });
+      addFeed(route);
+      render(demoState());
+    }
+
+    function pickRoute() {
+      let r = Math.random();
+      for (let i = 0; i < ROUTES.length; i++) { if ((r -= WEIGHTS[i]) < 0) return ROUTES[i]; }
+      return ROUTES[0];
+    }
+
+    async function pollStatus() {
+      if (!LIVE) return render(demoState());
+      try {
+        await fetch('/ping', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nickname })
+        });
+        const data = await (await fetch('/status')).json();
+        if (data.api_key) $('apiKey').textContent = data.api_key;
+        render(data);
+      } catch (e) {
+        $('simStatus').textContent = 'Gateway unreachable';
+      }
+    }
+
+    async function toggleAutoChaos() {
+      if (!LIVE) {
+        demo.auto = !demo.auto;
+        clearTimeout(demo.timer);
+        if (demo.auto) {
+          (function loop() {
+            demoFire(pickRoute(), false);
+            demo.timer = setTimeout(loop, 500 + Math.random() * 2000);
+          })();
+        }
+        return render(demoState());
+      }
+      await fetch('/toggle-chaos', { method: 'POST' });
+      pollStatus();
+    }
+
+    let statusTimer = null;
+    async function triggerRoute(route) {
+      $('simStatus').textContent = 'Sent ' + route + ', watch the tunnel';
+      clearTimeout(statusTimer);
+      statusTimer = setTimeout(() => { $('simStatus').textContent = ''; }, 3000);
+      if (!LIVE) return demoFire(route, true);
+      addFeed(route);
+      await fetch('/simulate-route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ route, nickname })
+      });
+      pollStatus();
+    }
+
+    document.querySelectorAll('.scenarios button').forEach(b => {
+      b.addEventListener('click', () => triggerRoute(b.dataset.route));
+    });
+    $('autoChaosBtn').addEventListener('click', toggleAutoChaos);
+    if (!channel && !LIVE) $('simStatus').textContent = 'This browser cannot reach the dashboard (no BroadcastChannel).';
+
+    pollStatus();
+    if (LIVE) setInterval(pollStatus, 2000);
+  </script>
+</body>
+</html>
